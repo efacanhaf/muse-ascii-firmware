@@ -284,6 +284,19 @@ void muse_pixel_render(const muse_pose_t *pose)
         set_level(s_level + 1);
     }
 
+    /* OFF (powering down, or the console's ">face=off"): nothing drawn. muse-ascii uses it to
+     * take a screenshot of the UI around the avatar alone (the HUD its previews show). */
+    if (pose->mode == MUSE_MODE_OFF) {
+        bool any = false;
+        for (int i = 0; i < s_ncells && !any; i++) any = s_code[i] != 0;
+        if (any) {
+            memset(s_code, 0, sizeof(uint16_t) * (size_t)s_ncells);
+            bump_all();
+        }
+        s_shown_frame = -1;
+        return;
+    }
+
     /* Brightness in 1/32 steps: the voice lifts it, error and off dim it. */
     float level = pose->level < 0 ? 0 : (pose->level > 1 ? 1 : pose->level);
     float k = 1.0f;
