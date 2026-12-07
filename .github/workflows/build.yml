@@ -1,0 +1,135 @@
+# Builds the muse-ascii firmware for every supported board: the Muse Gadget SDK (pinned in
+# upstream/) with the ASCII renderer (avatar/), our sdkconfig fragment (config/) and patches
+# (patches/). Each board's flashable files come out as an artifact, and a tag (v*) publishes
+# them in a GitHub Release, which muse-ascii can download.
+#
+# Builds carry no SDK token: it goes to the board over its USB console (>sdk_token=mgst_...).
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  firmware:
+    name: ${{ matrix.board }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [s3-18, s3, s3-206, s3-216, 143c, 185c, 146]
+    # ESP-IDF installed natively for the S3 only, as the SDK's CI does: the espressif/idf
+    # container carries every target and doesn't fit the runner's disk.
+    env:
+      BOARD: ${{ matrix.board }}
+      IDF_VERSION: v6.0.3
+      IDF_COMMIT: 76f5dedd9950a3012fee8fb7d5586df21fc67802
+      IDF_PATH: /home/runner/esp-idf
+      IDF_TOOLS_PATH: /home/runner/.espressif
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Renderer, patches
+        run: |
+          mkdir -p upstream/esp32/components/muse/avatar
+          cp avatar/muse_pixel.c upstream/esp32/components/muse/avatar/
+          for p in patches/*.patch; do git -C upstream apply --verbose "../$p"; done
+
+      - name: Host packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache flex bison gperf ninja-build
+
+      - name: Restore ESP-IDF
+        id: idf
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /home/runner/esp-idf
+            /home/runner/.espressif
+          key: esp-idf-${{ env.IDF_COMMIT }}-esp32s3-${{ runner.os }}-${{ hashFiles('upstream/.github/esp32/setup_idf.sh') }}
+
+      - name: Set up ESP-IDF
+        run: bash upstream/.github/esp32/setup_idf.sh "$IDF_VERSION" "$IDF_COMMIT" esp32s3
+
+      - name: Save ESP-IDF
+        if: steps.idf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /home/runner/esp-idf
+            /home/runner/.espressif
+          key: ${{ steps.idf.outputs.cache-primary-key }}
+
+      - name: Build
+        working-directory: upstream/esp32
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          # tools/muse/board.sh build, with our fragment loaded last (board.sh has no hook for it).
+          B=$(tools/muse/board.sh dir "$BOARD")
+          profile=$(basename "$B"); profile=${profile#build-muse-}
+          FRAG="$GITHUB_WORKSPACE/config/sdkconfig.fragment"
+          defaults="sdkconfig.defaults;devices/sdkconfig.muse;devices/sdkconfig.muse-$profile;$FRAG"
+          echo "profile $profile"
+          rm -rf managed_components dependencies.lock
+          mkdir -p "$B"
+          idf.py -B "$B" -DIDF_TARGET=esp32s3 -DSDKCONFIG="$B/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" build > "$B/build.log" 2>&1 \
+            || { grep -E "error:|undefined reference" "$B/build.log" | head -20; tail -60 "$B/build.log"; exit 1; }
+          grep -h "Smallest app partition" "$B/build.log" || true
+          # A misspelt or dependency-blocked option is dropped silently: every line must be in.
+          grep '^CONFIG_' "$FRAG" | while IFS= read -r l; do
+            grep -qxF "$l" "$B/sdkconfig" || { echo "::error::not applied: $l"; exit 1; }
+          done
+          grep -q '^CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_muse' "$B/sdkconfig" \
+            || { echo "::error::no ota_1 for the pack in this board's partition table"; exit 1; }
+
+      - name: Package
+        working-directory: upstream/esp32
+        run: |
+          B=$(tools/muse/board.sh dir "$BOARD")
+          OUT="$GITHUB_WORKSPACE/out/muse-ascii-firmware-$BOARD"
+          mkdir -p "$OUT"
+          cp "$B/flash_args" "$OUT/"
+          tail -n +2 "$B/flash_args" | while read -r off file; do
+            [ -n "${file:-}" ] || continue
+            mkdir -p "$OUT/$(dirname "$file")"
+            cp "$B/$file" "$OUT/$file"
+          done
+          {
+            echo "board $BOARD"
+            git -C "$GITHUB_WORKSPACE/upstream" log -1 --format='sdk %H %cs'
+            echo "firmware ${{ github.sha }}"
+          } > "$OUT/BUILD_INFO.txt"
+          cd "$GITHUB_WORKSPACE/out" && zip -qr "muse-ascii-firmware-$BOARD.zip" "muse-ascii-firmware-$BOARD"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muse-ascii-firmware-${{ matrix.board }}
+          path: out/muse-ascii-firmware-${{ matrix.board }}.zip
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip

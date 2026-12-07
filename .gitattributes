@@ -1,0 +1,3 @@
+*.patch -text
+*.c text eol=lf
+*.yml text eol=lf

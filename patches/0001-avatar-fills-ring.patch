@@ -1,0 +1,15 @@
+diff --git a/esp32/components/muse/muse_ui.c b/esp32/components/muse/muse_ui.c
+--- a/esp32/components/muse/muse_ui.c
++++ b/esp32/components/muse/muse_ui.c
+@@ -2050,6 +2050,11 @@ static void build_screen(void)
+     if (s_home) {
+         s_big_y = s_hg.muse_y;
+     }
++    /* dev/muse: the avatar fills the progress ring's inner circle, centred on it. */
++    if (!s_small && !s_home && s_ring) {
++        s_canvas_px = 2 * ring_in;
++        s_big_y = 0;
++    }
+ #if CONFIG_MUSE_BOARD_SPOTPEAR_ESP32_AI_128
+     /* The 128 px avatar ends at y=159; Japanese captions start at y=164. */
+     s_big_y = -25;

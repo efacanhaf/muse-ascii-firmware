@@ -1,0 +1,15 @@
+# muse-ascii firmware: loaded after the SDK's own defaults and the board's overlays.
+
+# Avatar sync and its clip export: muse-ascii downloads the avatar's clips over the USB
+# console (>avatar.assets, >avatar.asset=). The avatar source stays "Built-in", which is the
+# ASCII renderer (avatar/muse_pixel.c); muse-ascii switches it to the still only while it
+# exports.
+CONFIG_MUSE_AVATAR_SYNC=y
+CONFIG_MUSE_AVATAR_ANIMATIONS=y
+
+# Internal RAM for the above on the 8 MB-PSRAM S3 boards (as the SDK's Waveshare 1.75C overlay
+# does): setup task stacks in PSRAM, allocations of 1 KB and up PSRAM first, and the
+# avatar's and audio's static buffers in PSRAM.
+CONFIG_HOMEHUB_SETUP_TASKS_IN_PSRAM=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y
