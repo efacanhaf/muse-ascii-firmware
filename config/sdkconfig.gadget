@@ -1,0 +1,26 @@
+# EXPERIMENTAL: the Muse Gadget profile (musegadgets BLE audio beside Wi-Fi), for boards the SDK
+# ships no gadget overlay for. Loaded after sdkconfig.fragment, in the "-gadget" builds.
+# Mirrors devices/sdkconfig.muse-waveshare-s3-175c-gadget without its catalog product code
+# (W175 names that board; another board advertises as MuseGadget-XXXXXX).
+#
+# A phone connected over BLE with push-to-talk on gets the talk audio; otherwise it goes to
+# Muse over Wi-Fi as before. The home screen becomes the v1.0 home (clock, date, speaker,
+# page dots) with the avatar in its square; the ring patch doesn't apply there.
+CONFIG_MUSE_GADGET_BLE_AUDIO=y
+CONFIG_MUSE_STACKS_IN_PSRAM=y
+
+# Both watchdogs: the SDK refuses BLE audio without them (cmake/validate_config.cmake).
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_INT_WDT_TIMEOUT_MS=1500
+CONFIG_ESP_INT_WDT_CHECK_CPU1=y
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=15
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y
+CONFIG_MUSE_BOOTGUARD=y
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
+CONFIG_MUSE_DEFAULT_VOLUME=50
+# The SDK's gadget overlays also turn on CONFIG_MUSE_AVATAR_FACE (the identity's face.jpg as the
+# face); left out here, so the ASCII avatar stays the face.

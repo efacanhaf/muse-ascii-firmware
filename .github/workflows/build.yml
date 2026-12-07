@@ -20,17 +20,23 @@ permissions:
 
 jobs:
   firmware:
-    name: ${{ matrix.board }}
+    name: ${{ matrix.board }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         board: [s3-18, s3, s3-206, s3-216, 143c, 185c, 146]
+        include:
+          # EXPERIMENTAL: the Muse Gadget profile (config/sdkconfig.gadget).
+          - board: s3-18
+            variant: gadget
     # ESP-IDF installed natively for the S3 only, as the SDK's CI does: the espressif/idf
     # container carries every target and doesn't fit the runner's disk.
     env:
       BOARD: ${{ matrix.board }}
+      VARIANT: ${{ matrix.variant || '' }}
+      NAME: ${{ matrix.board }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
       IDF_VERSION: v6.0.3
       IDF_COMMIT: 76f5dedd9950a3012fee8fb7d5586df21fc67802
       IDF_PATH: /home/runner/esp-idf
@@ -83,6 +89,10 @@ jobs:
           profile=$(basename "$B"); profile=${profile#build-muse-}
           FRAG="$GITHUB_WORKSPACE/config/sdkconfig.fragment"
           defaults="sdkconfig.defaults;devices/sdkconfig.muse;devices/sdkconfig.muse-$profile;$FRAG"
+          cp "$FRAG" /tmp/frags
+          if [ -n "$VARIANT" ]; then
+            V="$GITHUB_WORKSPACE/config/sdkconfig.$VARIANT"; defaults="$defaults;$V"; cat "$V" >> /tmp/frags
+          fi
           echo "profile $profile"
           rm -rf managed_components dependencies.lock
           mkdir -p "$B"
@@ -90,7 +100,7 @@ jobs:
             || { grep -E "error:|undefined reference" "$B/build.log" | head -20; tail -60 "$B/build.log"; exit 1; }
           grep -h "Smallest app partition" "$B/build.log" || true
           # A misspelt or dependency-blocked option is dropped silently: every line must be in.
-          grep '^CONFIG_' "$FRAG" | while IFS= read -r l; do
+          grep '^CONFIG_' /tmp/frags | while IFS= read -r l; do
             grep -qxF "$l" "$B/sdkconfig" || { echo "::error::not applied: $l"; exit 1; }
           done
           grep -q '^CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_muse' "$B/sdkconfig" \
@@ -100,7 +110,7 @@ jobs:
         working-directory: upstream/esp32
         run: |
           B=$(tools/muse/board.sh dir "$BOARD")
-          OUT="$GITHUB_WORKSPACE/out/muse-ascii-firmware-$BOARD"
+          OUT="$GITHUB_WORKSPACE/out/muse-ascii-firmware-$NAME"
           mkdir -p "$OUT"
           cp "$B/flash_args" "$OUT/"
           tail -n +2 "$B/flash_args" | while read -r off file; do
@@ -109,16 +119,16 @@ jobs:
             cp "$B/$file" "$OUT/$file"
           done
           {
-            echo "board $BOARD"
+            echo "board $BOARD $VARIANT"
             git -C "$GITHUB_WORKSPACE/upstream" log -1 --format='sdk %H %cs'
             echo "firmware ${{ github.sha }}"
           } > "$OUT/BUILD_INFO.txt"
-          cd "$GITHUB_WORKSPACE/out" && zip -qr "muse-ascii-firmware-$BOARD.zip" "muse-ascii-firmware-$BOARD"
+          cd "$GITHUB_WORKSPACE/out" && zip -qr "muse-ascii-firmware-$NAME.zip" "muse-ascii-firmware-$NAME"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: muse-ascii-firmware-${{ matrix.board }}
-          path: out/muse-ascii-firmware-${{ matrix.board }}.zip
+          name: muse-ascii-firmware-${{ env.NAME }}
+          path: out/muse-ascii-firmware-${{ env.NAME }}.zip
           retention-days: 30
 
   release:
